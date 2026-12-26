@@ -6,20 +6,29 @@ const DAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '
 const ORDERED_DAYS = [1, 2, 3, 4, 5, 6, 0]; // Mon -> Sun
 
 const TIME_SLOTS = [
-  { id: 'morning', label: '早间活力区', range: '08:00 – 10:00', icon: '🌅', startHour: 6, endHour: 11 },
-  { id: 'noon', label: '午间课程 / 调整', range: '12:00 – 14:00', icon: '☀️', startHour: 11, endHour: 16 },
-  { id: 'night', label: '睡前温柔松解', range: '22:30 – 23:30', icon: '🌙', startHour: 19, endHour: 24 }
+  { id: 'morning', label: '早晨 / 上午', range: '06:00 – 12:00', icon: '🌅', startHour: 6, endHour: 12, defaultStart: '08:30', defaultEnd: '09:00' },
+  { id: 'noon', label: '午间时段', range: '12:00 – 14:00', icon: '☀️', startHour: 12, endHour: 14, defaultStart: '12:30', defaultEnd: '13:30' },
+  { id: 'afternoon', label: '下午时段', range: '14:00 – 18:00', icon: '🌤️', startHour: 14, endHour: 18, defaultStart: '16:00', defaultEnd: '16:30' },
+  { id: 'evening', label: '傍晚 / 晚间', range: '18:00 – 22:00', icon: '🌆', startHour: 18, endHour: 22, defaultStart: '18:00', defaultEnd: '19:00' },
+  { id: 'night', label: '睡前放松', range: '22:00 – 24:00', icon: '🌙', startHour: 22, endHour: 24, defaultStart: '22:30', defaultEnd: '22:50' },
+  { id: 'anytime', label: '全天灵活', range: '任意时间', icon: '⏰', startHour: -1, endHour: -1, defaultStart: '', defaultEnd: '' }
 ];
 
 const CATEGORIES = {
-  pilates: { label: '普拉提私教', badge: 'badge-blue' },
-  ballet: { label: '芭蕾课', badge: 'badge-coral' },
-  cardio: { label: '有氧燃脂', badge: 'badge-sage' },
-  posture: { label: '体态与脊柱', badge: 'badge-blue' },
-  anaerobic: { label: '无氧塑形', badge: 'badge-lavender' },
-  foot_hip: { label: '足弓与开胯', badge: 'badge-amber' },
-  stretch: { label: '放松恢复', badge: 'badge-neutral' }
+  pilates: { label: '普拉提私教', icon: '🤸', badge: 'badge-blue' },
+  ballet: { label: '芭蕾课', icon: '🦢', badge: 'badge-coral' },
+  cardio: { label: '有氧燃脂', icon: '🏃', badge: 'badge-sage' },
+  posture: { label: '体态与脊柱', icon: '🧘', badge: 'badge-blue' },
+  anaerobic: { label: '无氧塑形', icon: '💪', badge: 'badge-lavender' },
+  foot_hip: { label: '足弓与开胯', icon: '🩰', badge: 'badge-amber' },
+  stretch: { label: '放松恢复', icon: '🌙', badge: 'badge-neutral' }
 };
+
+function getCategoryInfo(cat) {
+  if (CATEGORIES[cat]) return CATEGORIES[cat];
+  const label = String(cat || '体态训练').trim() || '体态训练';
+  return { label, icon: '✨', badge: 'badge-lavender' };
+}
 
 function biliSearchUrl(keyword) {
   return `https://search.bilibili.com/all?keyword=${encodeURIComponent(keyword)}&order=click`;
@@ -221,7 +230,7 @@ const DEFAULT_WEEKLY_PLAN = {
     tasks: [
       {
         id: 'sat-rest',
-        slot: 'morning',
+        slot: 'anytime',
         time: '全天自由',
         title: '主动恢复日 · 轻松散步或彻底躺平',
         category: 'stretch',
