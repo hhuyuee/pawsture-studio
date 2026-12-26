@@ -2178,3 +2178,192 @@ body.night-mode .hm-cell.l4 { background: #67BD90; }
   font-size: 18px;
   border: 2px solid var(--lang-blue);
 }
+
+/* Compact empty time-slot rows in full-day Plan Manager */
+.slot-compact-empty {
+  padding: 11px 14px;
+  background: var(--bg-elevated);
+  border-style: dashed;
+}
+
+/* ==========================================================================
+   Custom Pretty Pill Selectors, Time Presets, Rating Pills & Styled Selects
+   ========================================================================== */
+
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236B625A' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 34px;
+}
+
+.chip-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.chip-picker.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.chip-picker.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.chip-picker.grid-7 {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.chip-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--border-soft);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  transition: all 0.16s ease;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.chip-opt:hover {
+  border-color: color-mix(in srgb, var(--lang-blue) 45%, transparent);
+  color: var(--ink-primary);
+  transform: translateY(-1px);
+}
+
+.chip-opt:active {
+  transform: scale(0.96);
+}
+
+.chip-opt.active {
+  background: var(--lang-blue-soft);
+  border-color: var(--lang-blue);
+  color: var(--lang-blue-deep);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--lang-blue) 16%, transparent);
+}
+
+.chip-opt.active-amber {
+  background: var(--bobo-amber-soft);
+  border-color: var(--bobo-amber);
+  color: var(--bobo-amber-deep);
+}
+
+.chip-opt.active-sage {
+  background: var(--wand-sage-soft);
+  border-color: var(--wand-sage);
+  color: var(--wand-sage-deep);
+}
+
+.chip-opt-stack {
+  flex-direction: column;
+  padding: 8px 6px;
+  gap: 2px;
+}
+
+.chip-opt-sub {
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.78;
+}
+
+.time-input-combo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.time-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.time-preset-chip {
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  transition: all 0.14s ease;
+}
+
+.time-preset-chip:hover,
+.time-preset-chip.active {
+  background: var(--bobo-amber-soft);
+  border-color: var(--bobo-amber);
+  color: var(--bobo-amber-deep);
+}
+
+.desk-pill-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-surface) 80%, transparent);
+  border: 1px solid var(--border-soft);
+}
+
+.desk-pill {
+  padding: 5px 9px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  transition: all 0.15s ease;
+}
+
+.desk-pill.active {
+  background: var(--bobo-amber);
+  color: #FFFFFF;
+}
+
+.rating-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.rating-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--border-soft);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+  transition: all 0.15s ease;
+}
+
+.rating-pill.active {
+  background: var(--wand-sage-soft);
+  border-color: var(--wand-sage);
+  color: var(--wand-sage-deep);
+}
+
+.rating-pill small {
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.85;
+}
