@@ -181,10 +181,64 @@ function getDateForDowInCurrentWeek(targetDow) {
 
 function getCurrentSlotId() {
   const h = new Date().getHours();
-  if (h >= 6 && h < 11) return 'morning';
-  if (h >= 11 && h < 16) return 'noon';
-  if (h >= 20 || h < 2) return 'night';
-  return '';
+  if (h >= 6 && h < 12) return 'morning';
+  if (h >= 12 && h < 14) return 'noon';
+  if (h >= 14 && h < 18) return 'afternoon';
+  if (h >= 18 && h < 22) return 'evening';
+  if (h >= 22 || h < 6) return 'night';
+  return 'anytime';
+}
+
+function inferSlotFromTime(startTime) {
+  if (!startTime || !/^\d{1,2}:\d{2}$/.test(startTime)) return 'anytime';
+  const h = Number(startTime.split(':')[0]);
+  if (h >= 6 && h < 12) return 'morning';
+  if (h >= 12 && h < 14) return 'noon';
+  if (h >= 14 && h < 18) return 'afternoon';
+  if (h >= 18 && h < 22) return 'evening';
+  return 'night';
+}
+
+function parseTimeRange(timeStr) {
+  // Support "18:00-19:00", "18.00-19.00", "18:00 – 19:00", "18点-19点", "18:30"
+  const norm = String(timeStr || '').replace(/：/g, ':').replace(/(\d{1,2})\.(\d{2})/g, '$1:$2').replace(/(\d{1,2})点(\d{2})?/g, (_, h, m) => `${h}:${m || '00'}`);
+  const m = norm.match(/(\d{1,2}:\d{2})(?:\s*[–\-~至到]\s*(\d{1,2}:\d{2}))?/);
+  if (!m) return { start: '', end: '' };
+  const pad = (t) => {
+    const [hh, mm] = t.split(':').map(Number);
+    if (hh > 23 || mm > 59) return '';
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  };
+  return { start: pad(m[1]), end: m[2] ? pad(m[2]) : '' };
+}
+
+function formatTimeRange(start, end) {
+  if (start && end) return `${start} – ${end}`;
+  if (start) return start;
+  return '全天自由';
+}
+
+function calcDurationFromRange(start, end) {
+  if (!start || !end) return null;
+  const [sh, sm] = start.split(':').map(Number);
+  const [eh, em] = end.split(':').map(Number);
+  let diff = (eh * 60 + em) - (sh * 60 + sm);
+  if (diff <= 0) diff += 24 * 60;
+  return diff > 0 && diff <= 360 ? diff : null;
+}
+
+function addMinutesToTime(start, mins) {
+  if (!start || !/^\d{2}:\d{2}$/.test(start)) return '';
+  const [h, m] = start.split(':').map(Number);
+  const total = (h * 60 + m + Number(mins || 30)) % (24 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function timeSortKey(task) {
+  const parsed = parseTimeRange(task.time);
+  if (!parsed.start) return 9999;
+  const [h, m] = parsed.start.split(':').map(Number);
+  return h * 60 + m;
 }
 
 function getDayProgress(dow, dateKey) {
@@ -494,15 +548,17 @@ function renderTodayTab() {
     `;
   }).join('');
 
-  // Render Morning / Noon / Night slots
+  // Render all active full-day slots (show slots with tasks OR current active hour slot)
   const slotsHtml = TIME_SLOTS.map((slot) => {
-    const slotTasks = (dayPlan.tasks || []).filter((t) => t.slot === slot.id);
-    if (!slotTasks.length && dayPlan.isRest) return '';
+    const slotTasks = (dayPlan.tasks || [])
+      .filter((t) => (t.slot || inferSlotFromTime(parseTimeRange(t.time).start)) === slot.id)
+      .sort((a, b) => timeSortKey(a) - timeSortKey(b));
     const isNow = currentSlot === slot.id;
+    if (!slotTasks.length && !isNow) return '';
     const tasksHtml = slotTasks.length
       ? slotTasks.map((task) => {
           const isDone = Boolean(dayChecks[task.id]);
-          const catInfo = CATEGORIES[task.category] || CATEGORIES.posture;
+          const catInfo = getCategoryInfo(task.category);
           return `
             <div class="task-item ${isDone ? 'completed' : ''}">
               <button class="check-btn" data-toggle-task="${escapeHtml(task.id)}" data-date-key="${dateKey}" aria-label="打卡">
@@ -510,7 +566,7 @@ function renderTodayTab() {
               </button>
               <div class="task-body">
                 <div class="task-top">
-                  <span class="badge ${catInfo.badge}">${catInfo.label}</span>
+                  <span class="badge ${catInfo.badge}">${catInfo.icon} ${escapeHtml(catInfo.label)}</span>
                   <span class="badge badge-neutral tabular">${escapeHtml(task.time || slot.range)} · ${task.duration}分钟</span>
                 </div>
                 <p class="task-title">${escapeHtml(task.title)}</p>
@@ -524,7 +580,7 @@ function renderTodayTab() {
             </div>
           `;
         }).join('')
-      : `<div class="empty-state" style="padding:14px;">该时段暂无安排，去「周计划管理」或「运动市场」可以随时加一项～</div>`;
+      : `<div class="empty-state" style="padding:14px;">当前时段暂无安排，点击右上角「+ 加一项」随时安排任意时间～</div>`;
 
     return `
       <div class="slot-card ${isNow ? 'current-slot' : ''}">
@@ -534,7 +590,10 @@ function renderTodayTab() {
             <span class="slot-name">${slot.label}</span>
             <span class="slot-time tabular">${slot.range}</span>
           </div>
-          ${isNow ? '<span class="badge badge-blue">当前时段</span>' : ''}
+          <div class="row-wrap">
+            ${isNow ? '<span class="badge badge-blue">当前时段</span>' : ''}
+            <button class="btn btn-xs btn-soft" data-today-add-slot="${slot.id}">+ 加一项</button>
+          </div>
         </div>
         <div class="stack-sm">${tasksHtml}</div>
       </div>
@@ -598,11 +657,11 @@ function renderTodayTab() {
           </div>
         </div>
         <div class="row-wrap">
-          <select class="select" id="desk-interval-select" style="width:auto;padding:6px 10px;font-size:12px;">
-            <option value="30" ${state.deskReminder.intervalMin === 30 ? 'selected' : ''}>30 分钟</option>
-            <option value="45" ${state.deskReminder.intervalMin === 45 ? 'selected' : ''}>45 分钟</option>
-            <option value="50" ${state.deskReminder.intervalMin === 50 ? 'selected' : ''}>50 分钟</option>
-          </select>
+          <div class="desk-pill-group" role="group" aria-label="久坐提醒间隔">
+            ${[30, 45, 50].map((m) => `
+              <button class="desk-pill tabular ${state.deskReminder.intervalMin === m ? 'active' : ''}" data-desk-min="${m}">${m}分</button>
+            `).join('')}
+          </div>
           <button class="btn btn-xs ${state.deskReminder.enabled ? 'btn-amber' : 'btn-primary'}" id="desk-toggle-btn">
             ${state.deskReminder.enabled ? '暂停提醒' : '开启提醒'}
           </button>
@@ -611,7 +670,12 @@ function renderTodayTab() {
       </div>
 
       <!-- Time Slots -->
-      <div class="stack-md">${slotsHtml}</div>
+      <div class="stack-md">
+        ${slotsHtml}
+        <button class="btn btn-outline" id="today-add-anytime-btn" style="width:100%;border-style:dashed;">
+          + 在${DAY_NAMES[selectedTodayDow]}任意时间（如 18:00–19:00）新增一项训练
+        </button>
+      </div>
 
       <!-- Pilates Homework Memo Card -->
       <div class="card">
@@ -684,9 +748,22 @@ function renderTodayTab() {
     });
   });
 
+  el.querySelectorAll('[data-today-add-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openTaskEditorModal(selectedTodayDow, null, btn.dataset.todayAddSlot);
+    });
+  });
+
+  const todayAddAny = el.querySelector('#today-add-anytime-btn');
+  if (todayAddAny) {
+    todayAddAny.addEventListener('click', () => {
+      openTaskEditorModal(selectedTodayDow, null, 'evening');
+    });
+  }
+
   el.querySelector('#desk-toggle-btn').addEventListener('click', () => toggleDeskReminder());
-  el.querySelector('#desk-interval-select').addEventListener('change', (e) => {
-    toggleDeskReminder(Number(e.target.value));
+  el.querySelectorAll('[data-desk-min]').forEach((btn) => {
+    btn.addEventListener('click', () => toggleDeskReminder(Number(btn.dataset.deskMin)));
   });
   el.querySelector('#desk-quick-2min').addEventListener('click', () => {
     launchTimerPreset('routine-desk', null);
@@ -755,15 +832,15 @@ function renderPlanTab() {
                 <button class="btn btn-xs btn-soft" data-jump-edit-day="${dow}">微调</button>
               </div>
               <div class="stack-sm">
-                ${(dp.tasks || []).length ? dp.tasks.map((t) => {
+                ${(dp.tasks || []).length ? [...dp.tasks].sort((a, b) => timeSortKey(a) - timeSortKey(b)).map((t) => {
                   const slotObj = TIME_SLOTS.find((s) => s.id === t.slot) || TIME_SLOTS[0];
-                  const cat = CATEGORIES[t.category] || CATEGORIES.posture;
+                  const cat = getCategoryInfo(t.category);
                   return `
                     <div class="plan-task-row">
                       <div class="plan-task-info">
                         <div class="row-wrap" style="margin-bottom:3px;">
                           <span style="font-size:11px;color:var(--ink-secondary);">${slotObj.icon} ${escapeHtml(t.time || slotObj.range)}</span>
-                          <span class="badge ${cat.badge}">${cat.label}</span>
+                          <span class="badge ${cat.badge}">${cat.icon} ${escapeHtml(cat.label)}</span>
                         </div>
                         <div style="font-size:13.5px;font-weight:700;">${escapeHtml(t.title)}</div>
                       </div>
@@ -787,40 +864,43 @@ function renderPlanTab() {
     `).join('');
 
     const slotsEditHtml = TIME_SLOTS.map((slot) => {
-      const slotTasks = (dp.tasks || []).filter((t) => t.slot === slot.id);
+      const slotTasks = (dp.tasks || []).filter((t) => (t.slot || 'morning') === slot.id);
       return `
-        <div class="card card-sm">
-          <div class="row-between" style="margin-bottom:10px;">
+        <div class="card card-sm ${slotTasks.length ? '' : 'slot-compact-empty'}">
+          <div class="row-between" style="${slotTasks.length ? 'margin-bottom:10px;' : ''}">
             <div class="row-wrap">
               <span>${slot.icon}</span>
               <strong style="font-size:14px;">${slot.label}</strong>
               <span class="slot-time tabular">${slot.range}</span>
+              ${slotTasks.length ? `<span class="badge badge-blue tabular">${slotTasks.length}项</span>` : '<span style="font-size:11.5px;color:var(--ink-muted);">空闲</span>'}
             </div>
             <button class="btn btn-xs btn-soft" data-add-task-slot="${slot.id}">+ 添加</button>
           </div>
-          <div class="stack-sm">
-            ${slotTasks.length ? slotTasks.map((t) => {
-              const cat = CATEGORIES[t.category] || CATEGORIES.posture;
-              return `
-                <div class="plan-task-row">
-                  <div class="plan-task-info">
-                    <div class="row-wrap" style="margin-bottom:4px;">
-                      <span class="badge ${cat.badge}">${cat.label}</span>
-                      <span class="badge badge-neutral tabular">${escapeHtml(t.time || '')} · ${t.duration}分钟</span>
+          ${slotTasks.length ? `
+            <div class="stack-sm">
+              ${slotTasks.map((t) => {
+                const cat = getCategoryInfo(t.category);
+                return `
+                  <div class="plan-task-row">
+                    <div class="plan-task-info">
+                      <div class="row-wrap" style="margin-bottom:4px;">
+                        <span class="badge ${cat.badge}">${cat.icon} ${escapeHtml(cat.label)}</span>
+                        <span class="badge badge-neutral tabular">${escapeHtml(t.time || '')} · ${t.duration}分钟</span>
+                      </div>
+                      <div style="font-size:14px;font-weight:700;">${escapeHtml(t.title)}</div>
+                      ${t.tip ? `<div style="font-size:12px;color:var(--ink-secondary);margin-top:4px;">${escapeHtml(t.tip)}</div>` : ''}
                     </div>
-                    <div style="font-size:14px;font-weight:700;">${escapeHtml(t.title)}</div>
-                    ${t.tip ? `<div style="font-size:12px;color:var(--ink-secondary);margin-top:4px;">${escapeHtml(t.tip)}</div>` : ''}
+                    <div class="plan-task-btns">
+                      <button class="tiny-icon-btn" title="上移" data-move-task="${escapeHtml(t.id)}" data-dir="-1">↑</button>
+                      <button class="tiny-icon-btn" title="下移" data-move-task="${escapeHtml(t.id)}" data-dir="1">↓</button>
+                      <button class="tiny-icon-btn" title="编辑" data-edit-task="${escapeHtml(t.id)}">✏️</button>
+                      <button class="tiny-icon-btn" title="删除" data-del-task="${escapeHtml(t.id)}">🗑️</button>
+                    </div>
                   </div>
-                  <div class="plan-task-btns">
-                    <button class="tiny-icon-btn" title="上移" data-move-task="${escapeHtml(t.id)}" data-dir="-1">↑</button>
-                    <button class="tiny-icon-btn" title="下移" data-move-task="${escapeHtml(t.id)}" data-dir="1">↓</button>
-                    <button class="tiny-icon-btn" title="编辑" data-edit-task="${escapeHtml(t.id)}">✏️</button>
-                    <button class="tiny-icon-btn" title="删除" data-del-task="${escapeHtml(t.id)}">🗑️</button>
-                  </div>
-                </div>
-              `;
-            }).join('') : '<div class="empty-state" style="padding:12px;">此时段为空，点击右上角「+ 添加」</div>'}
-          </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
         </div>
       `;
     }).join('');
@@ -943,63 +1023,100 @@ function renderPlanTab() {
   });
 }
 
-function openTaskEditorModal(dow, taskId, defaultSlot = 'morning') {
+function openTaskEditorModal(dow, taskId, defaultSlot = 'evening') {
   const tasks = state.weeklyPlan[dow]?.tasks || [];
   const existing = taskId ? tasks.find((t) => t.id === taskId) : null;
+  const slotMeta = TIME_SLOTS.find((s) => s.id === (existing ? existing.slot : defaultSlot)) || TIME_SLOTS[3];
+  const initTimeStr = existing
+    ? (existing.time || '全天自由')
+    : formatTimeRange(slotMeta.defaultStart, slotMeta.defaultEnd);
+
   const formVal = existing || {
     title: '',
     slot: defaultSlot,
-    time: defaultSlot === 'morning' ? '08:30' : defaultSlot === 'noon' ? '12:30' : '22:30',
+    time: initTimeStr,
     category: 'posture',
-    duration: 20,
+    duration: calcDurationFromRange(slotMeta.defaultStart, slotMeta.defaultEnd) || 30,
     tip: '',
     videoUrl: '',
-    timerPreset: 'countdown-20'
+    timerPreset: ''
   };
 
-  const catOptions = Object.entries(CATEGORIES).map(([k, v]) =>
-    `<option value="${k}" ${formVal.category === k ? 'selected' : ''}>${v.label}</option>`
-  ).join('');
+  let chosenSlot = formVal.slot || 'evening';
+  let chosenCat = formVal.category || 'posture';
+  let isCustomCat = !CATEGORIES[chosenCat];
+  let chosenTimer = (formVal.timerPreset && formVal.timerPreset.startsWith('routine-')) ? formVal.timerPreset : '';
 
-  const slotOptions = TIME_SLOTS.map((s) =>
-    `<option value="${s.id}" ${formVal.slot === s.id ? 'selected' : ''}>${s.icon} ${s.label} (${s.range})</option>`
-  ).join('');
-
-  const timerOptions = [
-    { id: '', label: '按时长自动倒计时' },
-    ...GUIDED_ROUTINES.map((r) => ({ id: r.id, label: `分步引导：${r.name}` }))
-  ].map((o) => `<option value="${o.id}" ${formVal.timerPreset === o.id ? 'selected' : ''}>${o.label}</option>`).join('');
+  const timePresets = ['08:30 – 09:00', '12:30 – 13:30', '15:00 – 16:00', '18:00 – 19:00', '20:00 – 21:00', '22:30 – 22:50', '全天自由'];
+  const timerChoices = [
+    { id: '', label: '⏱️ 按时长倒计时' },
+    ...GUIDED_ROUTINES.map((r) => ({ id: r.id, label: `🐾 ${r.name}` }))
+  ];
 
   openModal(existing ? `微调${DAY_NAMES[dow]}训练项` : `新增${DAY_NAMES[dow]}训练项`, `
     <form class="stack-sm" id="task-editor-form">
       <div class="field">
         <label>训练名称 *</label>
-        <input class="input" name="title" required value="${escapeHtml(formVal.title)}" placeholder="例如：弹力带美背训练 / 欧阳春晓足弓" />
+        <input class="input" name="title" required value="${escapeHtml(formVal.title)}" placeholder="例如：下班椭圆机 / 弹力带美背 / 欧阳春晓足弓" />
       </div>
-      <div class="grid-2">
+
+      <!-- Flexible Time Text Input + Quick Presets + Visual Slot Pills -->
+      <div class="card card-sm stack-sm" style="background:var(--bg-canvas);padding:12px;">
         <div class="field">
-          <label>所属时段</label>
-          <select class="select" name="slot">${slotOptions}</select>
+          <label>⏰ 时间段（支持直接手打如 18:00-19:00 / 18.00-19.00，或点下方快捷胶囊）</label>
+          <div class="time-input-combo">
+            <input class="input tabular" type="text" name="timeText" id="task-time-text" value="${escapeHtml(formVal.time)}" placeholder="例如：18:00 – 19:00 或 下班后" />
+            <div class="time-preset-row">
+              ${timePresets.map((tp) => `
+                <button type="button" class="time-preset-chip tabular ${formVal.time === tp ? 'active' : ''}" data-time-preset="${tp}">${tp}</button>
+              `).join('')}
+            </div>
+          </div>
         </div>
         <div class="field">
-          <label>具体时间</label>
-          <input class="input" name="time" value="${escapeHtml(formVal.time)}" placeholder="例如：08:30 – 09:00" />
+          <label>所属全天时段（输入时间会自动匹配，也可点选）</label>
+          <div class="chip-picker grid-3" id="task-slot-picker">
+            ${TIME_SLOTS.map((s) => `
+              <button type="button" class="chip-opt chip-opt-stack ${chosenSlot === s.id ? 'active' : ''}" data-pick-slot="${s.id}">
+                <span>${s.icon} ${s.label}</span>
+                <span class="chip-opt-sub tabular">${s.range}</span>
+              </button>
+            `).join('')}
+          </div>
         </div>
       </div>
-      <div class="grid-2">
-        <div class="field">
-          <label>训练分类</label>
-          <select class="select" name="category">${catOptions}</select>
+
+      <!-- Pretty Category Pills + Custom Text Input -->
+      <div class="field">
+        <label>训练分类（点选或自定义输入）</label>
+        <div class="chip-picker" id="task-cat-picker">
+          ${Object.entries(CATEGORIES).map(([k, v]) => `
+            <button type="button" class="chip-opt ${chosenCat === k ? 'active' : ''}" data-pick-cat="${k}">${v.icon} ${v.label}</button>
+          `).join('')}
+          <button type="button" class="chip-opt ${isCustomCat ? 'active-amber' : ''}" id="cat-custom-toggle">✏️ 自定义</button>
         </div>
-        <div class="field">
-          <label>预计时长（分钟）</label>
-          <input class="input" type="number" min="1" max="180" name="duration" value="${Number(formVal.duration || 20)}" />
+        <input class="input" id="cat-custom-input" style="margin-top:6px;${isCustomCat ? '' : 'display:none;'}" value="${isCustomCat ? escapeHtml(chosenCat) : ''}" placeholder="输入自定义分类，如：游泳 / 舞蹈 / 拉伸打卡" />
+      </div>
+
+      <div class="field">
+        <label>预计时长（分钟，输入起止时间会自动算出）</label>
+        <div class="row-wrap">
+          <input class="input tabular" type="number" min="1" max="240" name="duration" id="task-duration-input" value="${Number(formVal.duration || 30)}" style="width:110px;" />
+          ${[15, 20, 30, 45, 60].map((m) => `
+            <button type="button" class="time-preset-chip tabular" data-dur-preset="${m}">${m}m</button>
+          `).join('')}
         </div>
       </div>
+
       <div class="field">
         <label>关联计时模式</label>
-        <select class="select" name="timerPreset">${timerOptions}</select>
+        <div class="chip-picker" id="task-timer-picker">
+          ${timerChoices.map((o) => `
+            <button type="button" class="chip-opt ${chosenTimer === o.id ? 'active-sage' : ''}" data-pick-timer="${o.id}">${o.label}</button>
+          `).join('')}
+        </div>
       </div>
+
       <div class="field">
         <label>外链跟练视频（选填，支持 B 站/小红书链接）</label>
         <input class="input" type="url" name="videoUrl" value="${escapeHtml(formVal.videoUrl || '')}" placeholder="https://..." />
@@ -1014,18 +1131,102 @@ function openTaskEditorModal(dow, taskId, defaultSlot = 'morning') {
       </div>
     </form>
   `, (body) => {
+    const timeInput = body.querySelector('#task-time-text');
+    const durInput = body.querySelector('#task-duration-input');
+    const customCatBtn = body.querySelector('#cat-custom-toggle');
+    const customCatInput = body.querySelector('#cat-custom-input');
+
+    function setActiveSlot(slotId) {
+      chosenSlot = slotId;
+      body.querySelectorAll('[data-pick-slot]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.pickSlot === slotId);
+      });
+    }
+
+    function syncFromTimeText() {
+      const val = timeInput.value.trim();
+      if (!val || val.includes('全天')) {
+        setActiveSlot('anytime');
+        return;
+      }
+      const parsed = parseTimeRange(val);
+      if (parsed.start) {
+        setActiveSlot(inferSlotFromTime(parsed.start));
+        const mins = calcDurationFromRange(parsed.start, parsed.end);
+        if (mins) durInput.value = mins;
+      }
+    }
+
+    timeInput.addEventListener('input', syncFromTimeText);
+    timeInput.addEventListener('blur', () => {
+      const parsed = parseTimeRange(timeInput.value.trim());
+      if (parsed.start) {
+        timeInput.value = formatTimeRange(parsed.start, parsed.end);
+      }
+    });
+
+    body.querySelectorAll('[data-time-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        timeInput.value = btn.dataset.timePreset;
+        body.querySelectorAll('[data-time-preset]').forEach((x) => x.classList.toggle('active', x === btn));
+        syncFromTimeText();
+      });
+    });
+
+    body.querySelectorAll('[data-pick-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setActiveSlot(btn.dataset.pickSlot);
+        if (btn.dataset.pickSlot === 'anytime' && !timeInput.value.trim()) {
+          timeInput.value = '全天自由';
+        }
+      });
+    });
+
+    body.querySelectorAll('[data-pick-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenCat = btn.dataset.pickCat;
+        isCustomCat = false;
+        body.querySelectorAll('[data-pick-cat]').forEach((x) => x.classList.toggle('active', x === btn));
+        customCatBtn.classList.remove('active-amber');
+        customCatInput.style.display = 'none';
+      });
+    });
+
+    customCatBtn.addEventListener('click', () => {
+      isCustomCat = true;
+      body.querySelectorAll('[data-pick-cat]').forEach((x) => x.classList.remove('active'));
+      customCatBtn.classList.add('active-amber');
+      customCatInput.style.display = '';
+      customCatInput.focus();
+    });
+
+    body.querySelectorAll('[data-dur-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => { durInput.value = btn.dataset.durPreset; });
+    });
+
+    body.querySelectorAll('[data-pick-timer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenTimer = btn.dataset.pickTimer;
+        body.querySelectorAll('[data-pick-timer]').forEach((x) => x.classList.toggle('active-sage', x === btn));
+      });
+    });
+
     body.querySelector('#cancel-task-edit').addEventListener('click', closeModal);
     body.querySelector('#task-editor-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const duration = Math.max(1, Number(fd.get('duration') || 20));
-      const preset = fd.get('timerPreset') || `countdown-${duration}`;
+      const duration = Math.max(1, Number(fd.get('duration') || 30));
+      const rawTime = String(timeInput.value || '').trim();
+      const parsed = parseTimeRange(rawTime);
+      const finalTime = parsed.start ? formatTimeRange(parsed.start, parsed.end) : (rawTime || '全天自由');
+      const finalCat = isCustomCat ? (customCatInput.value.trim() || '自定义') : chosenCat;
+      const preset = chosenTimer || `countdown-${duration}`;
       const newObj = {
         id: existing ? existing.id : `task-${Date.now()}`,
         title: String(fd.get('title')).trim(),
-        slot: fd.get('slot'),
-        time: String(fd.get('time') || '').trim(),
-        category: fd.get('category'),
+        slot: chosenSlot,
+        time: finalTime,
+        category: finalCat,
         duration,
         tip: String(fd.get('tip') || '').trim(),
         videoUrl: String(fd.get('videoUrl') || '').trim(),
@@ -1039,8 +1240,9 @@ function openTaskEditorModal(dow, taskId, defaultSlot = 'morning') {
       }
       saveState(state);
       closeModal();
-      renderPlanTab();
-      showToast(existing ? '训练项已更新 ✨' : '已加入周计划 ✨');
+      if (activeTab === 'plan') renderPlanTab();
+      else renderTodayTab();
+      showToast(existing ? '训练项已更新 ✨' : `已加入${DAY_NAMES[dow]} ${finalTime} ✨`);
     });
   });
 }
@@ -1648,12 +1850,12 @@ function renderMarketTab() {
 }
 
 function openAddMarketToPlanModal(item) {
-  const dayOptions = ORDERED_DAYS.map((dow) =>
-    `<option value="${dow}" ${dow === realTodayDow ? 'selected' : ''}>${DAY_NAMES[dow]}</option>`
-  ).join('');
-  const slotOptions = TIME_SLOTS.map((s) =>
-    `<option value="${s.id}" ${s.id === (item.recommendedSlot || 'morning') ? 'selected' : ''}>${s.icon} ${s.label} (${s.range})</option>`
-  ).join('');
+  let chosenDow = realTodayDow;
+  let chosenSlot = item.recommendedSlot || 'evening';
+  const slotMeta = TIME_SLOTS.find((s) => s.id === chosenSlot) || TIME_SLOTS[3];
+  const initStart = slotMeta.defaultStart || '18:00';
+  const initTimeStr = formatTimeRange(initStart, addMinutesToTime(initStart, item.duration || 30));
+  const timePresets = ['08:30 – 09:00', '12:30 – 13:00', '18:00 – 19:00', '20:00 – 20:30', '22:30 – 22:50', '全天自由'];
 
   openModal('加入我的每周训练计划', `
     <form class="stack-sm" id="add-to-plan-form">
@@ -1661,53 +1863,97 @@ function openAddMarketToPlanModal(item) {
         <strong style="font-size:14px;">${escapeHtml(item.title)}</strong>
         <div style="font-size:12px;color:var(--ink-secondary);margin-top:4px;">预计 ${item.duration} 分钟 · ${escapeHtml(item.creator)}</div>
       </div>
-      <div class="grid-2">
-        <div class="field">
-          <label>安排到星期几</label>
-          <select class="select" name="dow">${dayOptions}</select>
-        </div>
-        <div class="field">
-          <label>安排到哪个时段</label>
-          <select class="select" name="slot">${slotOptions}</select>
-        </div>
-      </div>
+
       <div class="field">
-        <label>具体时间备注</label>
-        <input class="input" name="time" value="${item.recommendedSlot === 'night' ? '22:30' : item.recommendedSlot === 'noon' ? '12:30' : '08:30'}" />
+        <label>安排到星期几</label>
+        <div class="chip-picker grid-7">
+          ${ORDERED_DAYS.map((dow) => `
+            <button type="button" class="chip-opt ${dow === chosenDow ? 'active' : ''}" data-mk-dow="${dow}">${DAY_NAMES[dow].replace('周', '')}</button>
+          `).join('')}
+        </div>
       </div>
+
+      <div class="field">
+        <label>⏰ 具体时间（支持直接输入如 18:00-19:00 或点快捷胶囊）</label>
+        <input class="input tabular" type="text" id="mk-time-text" value="${escapeHtml(initTimeStr)}" placeholder="例如：18:00 – 19:00" />
+        <div class="time-preset-row" style="margin-top:6px;">
+          ${timePresets.map((tp) => `
+            <button type="button" class="time-preset-chip tabular" data-mk-tpreset="${tp}">${tp}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="field">
+        <label>所属时段分组</label>
+        <div class="chip-picker grid-3">
+          ${TIME_SLOTS.map((s) => `
+            <button type="button" class="chip-opt chip-opt-stack ${s.id === chosenSlot ? 'active' : ''}" data-mk-slot="${s.id}">
+              <span>${s.icon} ${s.label}</span>
+              <span class="chip-opt-sub tabular">${s.range}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
       <div class="row-wrap" style="justify-content:flex-end;margin-top:6px;">
         <button type="button" class="btn btn-soft" id="cancel-add-mk">取消</button>
         <button type="submit" class="btn btn-primary">确认加入计划</button>
       </div>
     </form>
   `, (body) => {
+    const timeEl = body.querySelector('#mk-time-text');
+    function setSlot(id) {
+      chosenSlot = id;
+      body.querySelectorAll('[data-mk-slot]').forEach((b) => b.classList.toggle('active', b.dataset.mkSlot === id));
+    }
+    body.querySelectorAll('[data-mk-dow]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenDow = Number(btn.dataset.mkDow);
+        body.querySelectorAll('[data-mk-dow]').forEach((x) => x.classList.toggle('active', x === btn));
+      });
+    });
+    body.querySelectorAll('[data-mk-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => setSlot(btn.dataset.mkSlot));
+    });
+    body.querySelectorAll('[data-mk-tpreset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        timeEl.value = btn.dataset.mkTpreset;
+        const p = parseTimeRange(timeEl.value);
+        setSlot(p.start ? inferSlotFromTime(p.start) : 'anytime');
+      });
+    });
+    timeEl.addEventListener('input', () => {
+      const p = parseTimeRange(timeEl.value);
+      if (p.start) setSlot(inferSlotFromTime(p.start));
+    });
     body.querySelector('#cancel-add-mk').addEventListener('click', closeModal);
     body.querySelector('#add-to-plan-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
-      const dow = Number(fd.get('dow'));
-      const slot = fd.get('slot');
-      state.weeklyPlan[dow].tasks.push({
+      const raw = timeEl.value.trim();
+      const p = parseTimeRange(raw);
+      const timeStr = p.start ? formatTimeRange(p.start, p.end) : (raw || '全天自由');
+      state.weeklyPlan[chosenDow].tasks.push({
         id: `mk-task-${Date.now()}`,
-        slot,
-        time: String(fd.get('time') || '').trim(),
+        slot: chosenSlot,
+        time: timeStr,
         title: item.title,
         category: item.category,
-        duration: item.duration,
+        duration: calcDurationFromRange(p.start, p.end) || item.duration,
         tip: item.safety || item.desc,
         videoUrl: item.url,
         timerPreset: `countdown-${item.duration}`
       });
-      state.weeklyPlan[dow].isRest = false;
+      state.weeklyPlan[chosenDow].isRest = false;
       saveState(state);
       closeModal();
-      showToast(`🎉 已将「${item.title.slice(0, 12)}」加入${DAY_NAMES[dow]}计划！`);
+      showToast(`🎉 已将「${item.title.slice(0, 12)}」加入${DAY_NAMES[chosenDow]} ${timeStr}！`);
     });
   });
 }
 
 function openCustomVideoModal() {
-  const catOptions = Object.entries(CATEGORIES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+  let chosenCat = 'posture';
+  let isCustomCat = false;
   openModal('收录自己的跟练视频', `
     <form class="stack-sm" id="custom-video-form">
       <div class="field">
@@ -1718,25 +1964,29 @@ function openCustomVideoModal() {
         <label>视频链接 URL *</label>
         <input class="input" type="url" name="url" required placeholder="https://www.bilibili.com/video/BV..." />
       </div>
-      <div class="grid-2">
-        <div class="field">
-          <label>分类</label>
-          <select class="select" name="category">${catOptions}</select>
+      <div class="field">
+        <label>分类（点选或自定义输入）</label>
+        <div class="chip-picker">
+          ${Object.entries(CATEGORIES).map(([k, v]) => `
+            <button type="button" class="chip-opt ${chosenCat === k ? 'active' : ''}" data-cv-cat="${k}">${v.icon} ${v.label}</button>
+          `).join('')}
+          <button type="button" class="chip-opt" id="cv-custom-toggle">✏️ 自定义</button>
         </div>
-        <div class="field">
-          <label>时长（分钟）</label>
-          <input class="input" type="number" name="duration" value="15" min="1" max="120" />
-        </div>
+        <input class="input" id="cv-custom-input" style="margin-top:6px;display:none;" placeholder="输入自定义分类名称" />
       </div>
       <div class="grid-2">
+        <div class="field">
+          <label>时长（分钟）</label>
+          <input class="input tabular" type="number" name="duration" value="15" min="1" max="120" />
+        </div>
         <div class="field">
           <label>UP主 / 博主名</label>
           <input class="input" name="creator" placeholder="例如：欧阳春晓 / 周六野" />
         </div>
-        <div class="field">
-          <label>锻炼部位</label>
-          <input class="input" name="target" placeholder="例如：足弓 / 上背 / 核心" />
-        </div>
+      </div>
+      <div class="field">
+        <label>锻炼部位</label>
+        <input class="input" name="target" placeholder="例如：足弓 / 上背 / 核心" />
       </div>
       <div class="field">
         <label>简介 / 注意事项</label>
@@ -1748,6 +1998,24 @@ function openCustomVideoModal() {
       </div>
     </form>
   `, (body) => {
+    const cvBtn = body.querySelector('#cv-custom-toggle');
+    const cvIn = body.querySelector('#cv-custom-input');
+    body.querySelectorAll('[data-cv-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenCat = btn.dataset.cvCat;
+        isCustomCat = false;
+        body.querySelectorAll('[data-cv-cat]').forEach((x) => x.classList.toggle('active', x === btn));
+        cvBtn.classList.remove('active-amber');
+        cvIn.style.display = 'none';
+      });
+    });
+    cvBtn.addEventListener('click', () => {
+      isCustomCat = true;
+      body.querySelectorAll('[data-cv-cat]').forEach((x) => x.classList.remove('active'));
+      cvBtn.classList.add('active-amber');
+      cvIn.style.display = '';
+      cvIn.focus();
+    });
     body.querySelector('#cancel-cv').addEventListener('click', closeModal);
     body.querySelector('#custom-video-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1756,7 +2024,7 @@ function openCustomVideoModal() {
         id: `custom-${Date.now()}`,
         title: String(fd.get('title')).trim(),
         url: String(fd.get('url')).trim(),
-        category: fd.get('category'),
+        category: isCustomCat ? (cvIn.value.trim() || '自定义') : chosenCat,
         duration: Number(fd.get('duration') || 15),
         creator: String(fd.get('creator') || '自定义收录').trim(),
         target: String(fd.get('target') || '综合体态').trim(),
@@ -1765,7 +2033,7 @@ function openCustomVideoModal() {
         noJump: true,
         desc: String(fd.get('desc') || '自己收藏的精选跟练视频').trim(),
         safety: '',
-        recommendedSlot: 'night'
+        recommendedSlot: 'evening'
       };
       state.customMarketItems.unshift(item);
       state.favorites.push(item.id);
@@ -2202,38 +2470,41 @@ function bindComparisonSlider(box) {
 
 function openAddMetricModal() {
   const latest = [...state.bodyMetrics].sort((a, b) => b.date.localeCompare(a.date))[0];
+  let postureScore = 4;
+  let neckScore = 4;
+  const pLabels = ['偏紧', '微含胸', '稳定', '更挺拔', '超舒展'];
+  const nLabels = ['僵硬', '酸胀', '微紧', '舒适', '超轻松'];
+
   openModal('记录身体与体态变化数据', `
     <form class="stack-sm" id="metric-form">
       <div class="grid-2">
         <div class="field">
           <label>日期</label>
-          <input class="input" type="date" name="date" value="${formatDateKey(new Date())}" required />
+          <input class="input tabular" type="date" name="date" value="${formatDateKey(new Date())}" required />
         </div>
         <div class="field">
           <label>体重 (kg)</label>
-          <input class="input" type="number" step="0.1" name="weight" value="${latest ? latest.weight : 57.0}" required />
+          <input class="input tabular" type="number" step="0.1" name="weight" value="${latest ? latest.weight : 57.0}" required />
         </div>
       </div>
-      <div class="grid-2">
-        <div class="field">
-          <label>体态挺拔自评 (1–5分)</label>
-          <select class="select" name="postureScore">
-            <option value="5">5 分 · 非常挺拔舒展</option>
-            <option value="4" selected>4 分 · 明显更直更有意识</option>
-            <option value="3">3 分 · 保持稳定</option>
-            <option value="2">2 分 · 久坐有点含胸</option>
-            <option value="1">1 分 · 肩背偏紧</option>
-          </select>
+      <div class="field">
+        <label>体态挺拔自评（1–5分）</label>
+        <div class="rating-row">
+          ${[1, 2, 3, 4, 5].map((n) => `
+            <button type="button" class="rating-pill ${n === postureScore ? 'active' : ''}" data-pscore="${n}">
+              <span>${n}分</span><small>${pLabels[n - 1]}</small>
+            </button>
+          `).join('')}
         </div>
-        <div class="field">
-          <label>肩颈与腰背舒适度 (1–5分)</label>
-          <select class="select" name="neckScore">
-            <option value="5">5 分 · 非常轻松无酸痛</option>
-            <option value="4" selected>4 分 · 较舒适</option>
-            <option value="3">3 分 · 轻微发紧</option>
-            <option value="2">2 分 · 略感酸胀</option>
-            <option value="1">1 分 · 很僵硬需松解</option>
-          </select>
+      </div>
+      <div class="field">
+        <label>肩颈与腰背舒适度（1–5分）</label>
+        <div class="rating-row">
+          ${[1, 2, 3, 4, 5].map((n) => `
+            <button type="button" class="rating-pill ${n === neckScore ? 'active' : ''}" data-nscore="${n}">
+              <span>${n}分</span><small>${nLabels[n - 1]}</small>
+            </button>
+          `).join('')}
         </div>
       </div>
       <div class="field">
@@ -2246,6 +2517,18 @@ function openAddMetricModal() {
       </div>
     </form>
   `, (body) => {
+    body.querySelectorAll('[data-pscore]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        postureScore = Number(btn.dataset.pscore);
+        body.querySelectorAll('[data-pscore]').forEach((x) => x.classList.toggle('active', x === btn));
+      });
+    });
+    body.querySelectorAll('[data-nscore]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        neckScore = Number(btn.dataset.nscore);
+        body.querySelectorAll('[data-nscore]').forEach((x) => x.classList.toggle('active', x === btn));
+      });
+    });
     body.querySelector('#cancel-metric').addEventListener('click', closeModal);
     body.querySelector('#metric-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -2254,8 +2537,8 @@ function openAddMetricModal() {
         id: `m-${Date.now()}`,
         date: fd.get('date'),
         weight: Number(fd.get('weight')),
-        postureScore: Number(fd.get('postureScore')),
-        neckScore: Number(fd.get('neckScore')),
+        postureScore,
+        neckScore,
         note: String(fd.get('note') || '').trim()
       });
       saveState(state);
@@ -2268,39 +2551,43 @@ function openAddMetricModal() {
 
 function openPhotoUploadModal(defaultKind = 'workout', defaultNote = '', defaultAngle = 'side') {
   let compressedDataUrl = '';
+  let chosenKind = defaultKind;
+  let chosenAngle = defaultAngle;
+  let chosenMood = '状态超好';
+  const moodPresets = ['✨ 状态超好', '🔥 微酸到位', '🐾 坚持打卡', '🐱 双猫围观'];
+
   openModal('上传运动 / 体态记录照片', `
     <form class="stack-sm" id="photo-upload-form">
-      <div class="grid-2">
-        <div class="field">
-          <label>照片分类</label>
-          <select class="select" name="kind" id="photo-kind-sel">
-            <option value="workout" ${defaultKind === 'workout' ? 'selected' : ''}>📸 运动打卡相册</option>
-            <option value="posture" ${defaultKind === 'posture' ? 'selected' : ''}>🧘 体态前后对比照</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>拍摄日期</label>
-          <input class="input" type="date" name="date" value="${formatDateKey(new Date())}" required />
+      <div class="field">
+        <label>照片分类</label>
+        <div class="chip-picker grid-2">
+          <button type="button" class="chip-opt ${chosenKind === 'workout' ? 'active' : ''}" data-pkind="workout">📸 运动打卡相册</button>
+          <button type="button" class="chip-opt ${chosenKind === 'posture' ? 'active' : ''}" data-pkind="posture">🧘 体态前后对比照</button>
         </div>
       </div>
 
-      <div class="field" id="angle-field" style="${defaultKind === 'posture' ? '' : 'display:none;'}">
+      <div class="field">
+        <label>拍摄日期</label>
+        <input class="input tabular" type="date" name="date" value="${formatDateKey(new Date())}" required />
+      </div>
+
+      <div class="field" id="angle-field" style="${chosenKind === 'posture' ? '' : 'display:none;'}">
         <label>体态拍摄角度</label>
-        <select class="select" name="angle">
-          <option value="side" ${defaultAngle === 'side' ? 'selected' : ''}>侧面（观察头前伸与驼背）</option>
-          <option value="back" ${defaultAngle === 'back' ? 'selected' : ''}>背面（观察肩线与脊柱）</option>
-          <option value="front" ${defaultAngle === 'front' ? 'selected' : ''}>正面（观察高低肩与骨盆）</option>
-        </select>
+        <div class="chip-picker grid-3">
+          <button type="button" class="chip-opt ${chosenAngle === 'side' ? 'active' : ''}" data-pangle="side">侧面 · 头前伸</button>
+          <button type="button" class="chip-opt ${chosenAngle === 'back' ? 'active' : ''}" data-pangle="back">背面 · 脊柱肩线</button>
+          <button type="button" class="chip-opt ${chosenAngle === 'front' ? 'active' : ''}" data-pangle="front">正面 · 高低肩</button>
+        </div>
       </div>
 
-      <div class="field" id="mood-field" style="${defaultKind === 'workout' ? '' : 'display:none;'}">
-        <label>运动状态标签</label>
-        <select class="select" name="mood">
-          <option value="状态超好">✨ 状态超好</option>
-          <option value="微酸到位">🔥 微酸到位</option>
-          <option value="坚持打卡">🐾 坚持打卡</option>
-          <option value="双猫围观">🐱 双猫围观</option>
-        </select>
+      <div class="field" id="mood-field" style="${chosenKind === 'workout' ? '' : 'display:none;'}">
+        <label>运动状态标签（点选或直接输入）</label>
+        <div class="chip-picker">
+          ${moodPresets.map((m) => `
+            <button type="button" class="chip-opt ${m.includes(chosenMood) ? 'active-amber' : ''}" data-pmood="${m.replace(/^[^\s]+\s/, '')}">${m}</button>
+          `).join('')}
+        </div>
+        <input class="input" id="photo-mood-input" style="margin-top:6px;" value="${escapeHtml(chosenMood)}" placeholder="也可以直接输入心情标签，如：暴汗超爽" />
       </div>
 
       <div class="field">
@@ -2323,13 +2610,37 @@ function openPhotoUploadModal(defaultKind = 'workout', defaultNote = '', default
       </div>
     </form>
   `, (body) => {
-    const kindSel = body.querySelector('#photo-kind-sel');
     const angleField = body.querySelector('#angle-field');
     const moodField = body.querySelector('#mood-field');
-    kindSel.addEventListener('change', () => {
-      const isPosture = kindSel.value === 'posture';
-      angleField.style.display = isPosture ? '' : 'none';
-      moodField.style.display = isPosture ? 'none' : '';
+    const moodInput = body.querySelector('#photo-mood-input');
+
+    body.querySelectorAll('[data-pkind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenKind = btn.dataset.pkind;
+        body.querySelectorAll('[data-pkind]').forEach((x) => x.classList.toggle('active', x === btn));
+        angleField.style.display = chosenKind === 'posture' ? '' : 'none';
+        moodField.style.display = chosenKind === 'workout' ? '' : 'none';
+      });
+    });
+
+    body.querySelectorAll('[data-pangle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenAngle = btn.dataset.pangle;
+        body.querySelectorAll('[data-pangle]').forEach((x) => x.classList.toggle('active', x === btn));
+      });
+    });
+
+    body.querySelectorAll('[data-pmood]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenMood = btn.dataset.pmood;
+        moodInput.value = chosenMood;
+        body.querySelectorAll('[data-pmood]').forEach((x) => x.classList.toggle('active-amber', x === btn));
+      });
+    });
+
+    moodInput.addEventListener('input', () => {
+      chosenMood = moodInput.value.trim();
+      body.querySelectorAll('[data-pmood]').forEach((x) => x.classList.toggle('active-amber', x.dataset.pmood === chosenMood));
     });
 
     const fileInput = body.querySelector('#photo-file-input');
@@ -2355,13 +2666,12 @@ function openPhotoUploadModal(defaultKind = 'workout', defaultNote = '', default
         return;
       }
       const fd = new FormData(e.target);
-      const kind = fd.get('kind');
       const rec = {
         id: `photo-${Date.now()}`,
-        kind,
+        kind: chosenKind,
         date: fd.get('date'),
-        angle: kind === 'posture' ? fd.get('angle') : '',
-        mood: kind === 'workout' ? fd.get('mood') : '',
+        angle: chosenKind === 'posture' ? chosenAngle : '',
+        mood: chosenKind === 'workout' ? (moodInput.value.trim() || '坚持打卡') : '',
         note: String(fd.get('note') || '').trim(),
         dataUrl: compressedDataUrl,
         createdAt: new Date().toISOString()
@@ -2371,8 +2681,8 @@ function openPhotoUploadModal(defaultKind = 'workout', defaultNote = '', default
       closeModal();
       showToast('📸 照片已安全存入本地档案！浪浪点赞 ✨');
       if (activeTab === 'archive') {
-        archiveSubTab = kind === 'posture' ? 'compare' : 'gallery';
-        if (kind === 'posture') compareAngle = rec.angle || 'side';
+        archiveSubTab = chosenKind === 'posture' ? 'compare' : 'gallery';
+        if (chosenKind === 'posture') compareAngle = rec.angle || 'side';
         renderArchiveTab();
       }
     });
