@@ -2447,3 +2447,53 @@ body.night-mode .hm-cell.l4 { background: #67BD90; }
   background: color-mix(in srgb, currentColor 14%, transparent);
   margin-left: 4px;
 }
+
+/* ==========================================================================
+   GitHub Cloud Sync Status Pills & Setup Modal
+   ========================================================================== */
+
+.sidebar-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sync-pill-btn.synced,
+.header-chip.synced {
+  background: var(--wand-sage-soft);
+  border-color: color-mix(in srgb, var(--wand-sage) 40%, transparent);
+  color: var(--wand-sage-deep);
+}
+
+.sync-pill-btn.syncing,
+.header-chip.syncing {
+  background: var(--lang-blue-soft);
+  border-color: color-mix(in srgb, var(--lang-blue) 45%, transparent);
+  color: var(--lang-blue-deep);
+}
+
+.sync-pill-btn.error,
+.header-chip.error {
+  background: var(--coral-soft);
+  border-color: color-mix(in srgb, var(--coral) 45%, transparent);
+  color: var(--coral);
+}
+
+.sync-step-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sync-step-list code {
+  background: var(--bg-surface);
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--ink-primary);
+  border: 1px solid var(--border-soft);
+}
