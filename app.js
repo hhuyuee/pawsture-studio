@@ -427,7 +427,8 @@ function updateDeskBadgeUI() {
   const mStatus = document.getElementById('mobile-desk-status');
   if (mBtn && mStatus) {
     mBtn.classList.toggle('active', state.deskReminder.enabled);
-    mStatus.textContent = state.deskReminder.enabled ? formatMinSec(deskRemainingSec) : '提醒';
+    mStatus.classList.toggle('hidden', !state.deskReminder.enabled);
+    mStatus.textContent = state.deskReminder.enabled ? `${Math.ceil(deskRemainingSec / 60)}m` : '';
   }
   const liveEl = document.getElementById('desk-live-countdown');
   if (liveEl) {
@@ -1079,15 +1080,17 @@ function renderPlanTab() {
     <div class="stack-md">
       <div class="section-header" style="margin-bottom:0;">
         <div>
-          <h2 class="section-title">📅 每周训练计划管理</h2>
-          <p class="section-sub">覆盖全天 24 小时 6 大时段，随时微调课表并实时查看各类运动配比</p>
+          <h2 class="section-title">📅 每周训练计划</h2>
+          <p class="section-sub">覆盖全天 24 小时 6 大时段，随时微调并查看各类配比</p>
         </div>
         <div class="row-wrap">
-          <button class="btn btn-xs ${planViewMode === 'day' ? 'btn-primary' : 'btn-soft'}" id="mode-day-btn">单日精调</button>
-          <button class="btn btn-xs ${planViewMode === 'matrix' ? 'btn-primary' : 'btn-soft'}" id="mode-matrix-btn">七日总览</button>
-          <button class="btn btn-xs btn-amber" id="export-ics-btn">📅 同步手机日历</button>
+          <button class="btn btn-xs btn-amber" id="export-ics-btn">📅 同步日历</button>
           <button class="btn btn-xs btn-danger-soft" id="reset-plan-btn">恢复默认</button>
         </div>
+      </div>
+      <div class="segment-tabs seg-2">
+        <button class="segment-btn ${planViewMode === 'day' ? 'active' : ''}" id="mode-day-btn">单日精调</button>
+        <button class="segment-btn ${planViewMode === 'matrix' ? 'active' : ''}" id="mode-matrix-btn">七日总览</button>
       </div>
       ${planCatBarHtml}
       ${bodyHtml}
