@@ -875,6 +875,60 @@ function toggleTaskCheckin(dow, dateKey, taskId, clickEvent) {
    TAB 2: WEEKLY PLAN MANAGER (Fixed Schedule + Manual Tweaking)
    ========================================================================== */
 
+function exportScheduleToICS() {
+  const byDayMap = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  const escIcs = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const fmtDt = (d, hh, mm) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(hh)}${pad2(mm)}00`;
+
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//PawstureStudio//Miaotaiguan//CN',
+    'CALSCALE:GREGORIAN',
+    'X-WR-CALNAME:喵态馆 · 浪浪与波波运动计划'
+  ];
+
+  let eventCount = 0;
+  ORDERED_DAYS.forEach((dow) => {
+    const dp = state.weeklyPlan[dow];
+    if (!dp || !dp.tasks) return;
+    const baseDate = getDateForDowInCurrentWeek(dow);
+    dp.tasks.forEach((t) => {
+      const parsed = parseTimeRange(t.time);
+      const startStr = parsed.start || (TIME_SLOTS.find((s) => s.id === t.slot)?.defaultStart) || '';
+      if (!startStr) return;
+      const [sh, sm] = startStr.split(':').map(Number);
+      const dur = Math.max(5, Number(t.duration || 30));
+      const endTotal = sh * 60 + sm + dur;
+      const eh = Math.floor(endTotal / 60) % 24;
+      const em = endTotal % 60;
+      const cat = getCategoryInfo(t.category);
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${t.id}-${dow}@pawsture.studio`,
+        `DTSTART:${fmtDt(baseDate, sh, sm)}`,
+        `DTEND:${fmtDt(baseDate, eh, em)}`,
+        `RRULE:FREQ=WEEKLY;BYDAY=${byDayMap[dow]}`,
+        `SUMMARY:${escIcs(`🐾 ${t.title}`)}`,
+        `DESCRIPTION:${escIcs(`[${cat.label}] ${t.tip || '浪浪与波波提醒你按时打卡！'}\\n打开喵态馆：https://hhuyuee.github.io/pawsture-studio/`)}`,
+        'BEGIN:VALARM',
+        'TRIGGER:-PT10M',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${escIcs(`10分钟后开始：${t.title}`)}`,
+        'END:VALARM',
+        'END:VEVENT'
+      );
+      eventCount++;
+    });
+  });
+
+  lines.push('END:VCALENDAR');
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+  triggerFileDownload(blob, '喵态馆每周运动提醒.ics');
+  showToast(`📅 已导出 ${eventCount} 条每周循环提醒，用手机日历打开即可响铃督促！`);
+}
+
 function renderPlanTab() {
   const el = document.getElementById('tab-plan');
 
@@ -1018,6 +1072,7 @@ function renderPlanTab() {
         <div class="row-wrap">
           <button class="btn btn-xs ${planViewMode === 'day' ? 'btn-primary' : 'btn-soft'}" id="mode-day-btn">单日精调</button>
           <button class="btn btn-xs ${planViewMode === 'matrix' ? 'btn-primary' : 'btn-soft'}" id="mode-matrix-btn">七日总览</button>
+          <button class="btn btn-xs btn-amber" id="export-ics-btn">📅 同步手机日历</button>
           <button class="btn btn-xs btn-danger-soft" id="reset-plan-btn">恢复默认</button>
         </div>
       </div>
@@ -1028,6 +1083,7 @@ function renderPlanTab() {
 
   el.querySelector('#mode-day-btn').addEventListener('click', () => { planViewMode = 'day'; renderPlanTab(); });
   el.querySelector('#mode-matrix-btn').addEventListener('click', () => { planViewMode = 'matrix'; renderPlanTab(); });
+  el.querySelector('#export-ics-btn').addEventListener('click', exportScheduleToICS);
   el.querySelector('#reset-plan-btn').addEventListener('click', () => {
     if (confirm('确定将周一至周日课表恢复为初始推荐方案吗？（已打卡记录和照片不会丢失）')) {
       state.weeklyPlan = deepClone(DEFAULT_WEEKLY_PLAN);
