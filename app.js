@@ -846,6 +846,8 @@ function toggleTaskCheckin(dow, dateKey, taskId, clickEvent) {
   if (state.checkins[dateKey][taskId]) {
     delete state.checkins[dateKey][taskId];
     if (Object.keys(state.checkins[dateKey]).length === 0) delete state.checkins[dateKey];
+    if (!state.deletedCheckins) state.deletedCheckins = {};
+    state.deletedCheckins[`${dateKey}::${taskId}`] = Date.now();
     showToast('已取消打卡记录');
   } else {
     state.checkins[dateKey][taskId] = {
@@ -854,6 +856,7 @@ function toggleTaskCheckin(dow, dateKey, taskId, clickEvent) {
       title: task.title,
       category: task.category || 'posture'
     };
+    if (state.deletedCheckins) delete state.deletedCheckins[`${dateKey}::${taskId}`];
     playSuccessChord();
     if (clickEvent && typeof clickEvent.clientX === 'number') {
       spawnCatParticles(clickEvent.clientX, clickEvent.clientY, ['🐾', '✨', '💚', '⭐'], 9);
@@ -869,6 +872,16 @@ function toggleTaskCheckin(dow, dateKey, taskId, clickEvent) {
   }
   saveState(state);
   renderTodayTab();
+
+  // Auto-sync on startup & when returning to the app
+  if (isSyncConfigured()) {
+    runGitHubSync('both', true);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isSyncConfigured() && Date.now() - syncRuntime.lastPullMs > 45000) {
+      runGitHubSync('both', true);
+    }
+  });
 }
 
 /* ==========================================================================
@@ -1986,7 +1999,10 @@ function renderMarketTab() {
 
   el.querySelectorAll('[data-del-custom-market]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.customMarketItems = state.customMarketItems.filter((x) => x.id !== btn.dataset.delCustomMarket);
+      const delId = btn.dataset.delCustomMarket;
+      state.customMarketItems = state.customMarketItems.filter((x) => x.id !== delId);
+      if (!state.deletedMarketIds) state.deletedMarketIds = [];
+      if (!state.deletedMarketIds.includes(delId)) state.deletedMarketIds.push(delId);
       saveState(state);
       renderMarketTab();
       showToast('已删除自定义视频');
@@ -2480,6 +2496,7 @@ function renderArchiveTab() {
           <p class="section-sub">纯静态本地存储（IndexedDB 压缩存图），隐私安全，随时一键备份</p>
         </div>
         <div class="row-wrap">
+          <button class="btn btn-xs btn-primary" id="archive-sync-btn">☁️ 云同步设置</button>
           <button class="btn btn-xs btn-soft" id="export-backup-btn">⬇ 导出备份</button>
           <label class="btn btn-xs btn-outline" style="cursor:pointer;">
             ⬆ 导入恢复
@@ -2549,6 +2566,8 @@ function renderArchiveTab() {
     btn.addEventListener('click', () => { archiveStatMode = btn.dataset.archStatMode; renderArchiveTab(); });
   });
 
+  el.querySelector('#archive-sync-btn')?.addEventListener('click', openSyncSettingsModal);
+
   el.querySelector('#export-backup-btn').addEventListener('click', async () => {
     await exportFullBackup(state);
     showToast('完整备份（含计划、数据与照片）已导出 ⬇');
@@ -2581,7 +2600,10 @@ function renderArchiveTab() {
 
   el.querySelectorAll('[data-del-metric]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.bodyMetrics = state.bodyMetrics.filter((m) => m.id !== btn.dataset.delMetric);
+      const mid = btn.dataset.delMetric;
+      state.bodyMetrics = state.bodyMetrics.filter((m) => m.id !== mid);
+      if (!state.deletedMetrics) state.deletedMetrics = [];
+      if (!state.deletedMetrics.includes(mid)) state.deletedMetrics.push(mid);
       saveState(state);
       renderArchiveTab();
       showToast('已删除该条数据');
@@ -2627,7 +2649,11 @@ function renderArchiveTab() {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       if (!confirm('确定删除这张照片吗？')) return;
-      await deletePhotoRecord(btn.dataset.delPhoto);
+      const pid = btn.dataset.delPhoto;
+      await deletePhotoRecord(pid);
+      if (!state.deletedPhotos) state.deletedPhotos = [];
+      if (!state.deletedPhotos.includes(pid)) state.deletedPhotos.push(pid);
+      saveState(state);
       photosCache = await getAllPhotos();
       renderArchiveTab();
       showToast('照片已删除');
@@ -2875,12 +2901,198 @@ function openPhotoUploadModal(defaultKind = 'workout', defaultNote = '', default
       };
       await savePhotoRecord(rec);
       photosCache = await getAllPhotos();
+      saveState(state);
       closeModal();
-      showToast('📸 照片已安全存入本地档案！浪浪点赞 ✨');
+      showToast(isSyncConfigured() ? '📸 照片已存入并正在自动同步到私有云 ✨' : '📸 照片已安全存入本地档案！浪浪点赞 ✨');
       if (activeTab === 'archive') {
         archiveSubTab = chosenKind === 'posture' ? 'compare' : 'gallery';
         if (chosenKind === 'posture') compareAngle = rec.angle || 'side';
         renderArchiveTab();
+      }
+    });
+  });
+}
+
+/* ==========================================================================
+   GitHub Cloud Sync UI & Settings Modal
+   ========================================================================== */
+
+function formatShortTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function updateSyncStatusUI() {
+  const cfg = loadSyncConfig();
+  const configured = isSyncConfigured(cfg);
+  const dBtn = document.getElementById('desktop-sync-btn');
+  const dIcon = document.getElementById('desktop-sync-icon');
+  const dLabel = document.getElementById('desktop-sync-label');
+  const mBtn = document.getElementById('mobile-sync-btn');
+  const mIcon = document.getElementById('mobile-sync-icon');
+  const mLabel = document.getElementById('mobile-sync-label');
+
+  let cls = '';
+  let icon = '☁️';
+  let dText = '开启云同步';
+  let mText = '云同步';
+
+  if (configured) {
+    if (syncRuntime.status === 'syncing') {
+      cls = 'syncing';
+      icon = '🔄';
+      dText = '正在同步…';
+      mText = '同步中';
+    } else if (syncRuntime.status === 'error') {
+      cls = 'error';
+      icon = '⚠️';
+      dText = '同步异常（点击）';
+      mText = '异常';
+    } else {
+      cls = 'synced';
+      icon = '☁️';
+      const hm = formatShortTime(cfg.lastSyncAt);
+      dText = hm ? `已同步 · ${hm}` : '云同步已开启';
+      mText = hm ? `${hm}` : '已同步';
+    }
+  }
+
+  [dBtn, mBtn].forEach((b) => {
+    if (!b) return;
+    b.classList.remove('synced', 'syncing', 'error');
+    if (cls) b.classList.add(cls);
+  });
+  if (dIcon) dIcon.textContent = icon;
+  if (dLabel) dLabel.textContent = dText;
+  if (mIcon) mIcon.textContent = icon;
+  if (mLabel) mLabel.textContent = mText;
+}
+
+function openSyncSettingsModal() {
+  const cfg = loadSyncConfig();
+  const configured = isSyncConfigured(cfg);
+  const lastStr = cfg.lastSyncAt ? new Date(cfg.lastSyncAt).toLocaleString('zh-CN', { hour12: false }) : '尚未同步';
+
+  openModal('☁️ GitHub 私有云自动同步', `
+    <div class="stack-md">
+      <div class="card card-sm" style="background:var(--lang-blue-soft);border-color:color-mix(in srgb, var(--lang-blue) 30%, transparent);">
+        <div class="row-between">
+          <strong style="font-size:13.5px;color:var(--lang-blue-deep);">
+            ${configured ? '✅ 自动云同步已开启' : '🔒 多端互通：电脑网页 ↔ 安卓 App'}
+          </strong>
+          <span class="badge badge-blue">私有仓库 · 仅本人可见</span>
+        </div>
+        <div style="font-size:12px;color:var(--ink-secondary);margin-top:4px;">
+          ${configured
+            ? `已连接私有仓库 <strong>${escapeHtml(cfg.repo)}</strong> · 最近同步：${escapeHtml(lastStr)}`
+            : '已为你建好专属私有数据仓库 <strong>hhuyuee/pawsture-studio-data</strong>，填入一次 Token 后，每次打卡/改计划/传照片自动静默同步，无需后端服务器！'}
+        </div>
+        ${syncRuntime.status === 'error' && syncRuntime.message ? `<div style="font-size:12px;color:var(--coral);margin-top:6px;">上次失败原因：${escapeHtml(syncRuntime.message)}</div>` : ''}
+      </div>
+
+      ${configured ? `
+        <div class="row-wrap">
+          <button class="btn btn-xs btn-sage" id="sync-now-both">🔄 立即双向同步</button>
+          <button class="btn btn-xs btn-soft" id="sync-now-push">⬆️ 本地覆盖云端</button>
+          <button class="btn btn-xs btn-soft" id="sync-now-pull">⬇️ 云端覆盖本地</button>
+          <button class="btn btn-xs btn-danger-soft" id="sync-disconnect-btn">退出同步</button>
+        </div>
+      ` : ''}
+
+      <form class="stack-sm" id="gh-sync-form">
+        <div class="field">
+          <label>私有数据仓库（owner/repo）</label>
+          <input class="input" name="repo" required value="${escapeHtml(cfg.repo || 'hhuyuee/pawsture-studio-data')}" placeholder="hhuyuee/pawsture-studio-data" />
+        </div>
+        <div class="field">
+          <label>GitHub 细粒度 Token（仅存在当前设备本地，绝不上传）</label>
+          <input class="input" type="password" name="token" value="${escapeHtml(cfg.token || '')}" placeholder="github_pat_... 或 ghp_..." autocomplete="off" />
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer;">
+          <input type="checkbox" name="syncPhotos" ${cfg.syncPhotos !== false ? 'checked' : ''} />
+          同时自动同步运动打卡照 &amp; 体态对比照（存于私有仓库）
+        </label>
+
+        <div class="card card-sm" style="background:var(--bg-canvas);padding:12px;">
+          <div class="row-between" style="margin-bottom:6px;">
+            <strong style="font-size:12.5px;">🔑 30 秒生成最小权限 Token 步骤：</strong>
+            <a class="btn btn-xs btn-outline" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">去 GitHub 生成 ↗</a>
+          </div>
+          <ol class="sync-step-list">
+            <li>点右上角打开 GitHub，Name 填 <code>pawsture-sync</code>，Expiration 选 1 年或更长；</li>
+            <li>Repository access 选 <strong>Only select repositories</strong> → 只勾选 <code>pawsture-studio-data</code>；</li>
+            <li>展开 <strong>Repository permissions</strong> → 找到 <code>Contents</code> 改为 <strong>Read and write</strong> → 点生成并复制粘贴到上方即可！</li>
+          </ol>
+          <div style="font-size:11.5px;color:var(--ink-muted);margin-top:6px;">💡 在电脑网页和安卓 App 里分别粘贴同一个 Token，两端立刻永久自动互通！</div>
+        </div>
+
+        <div class="row-wrap" style="justify-content:flex-end;margin-top:4px;">
+          <button type="button" class="btn btn-soft" id="cancel-sync-modal">取消</button>
+          <button type="submit" class="btn btn-primary" id="save-sync-btn">验证并开启自动同步</button>
+        </div>
+      </form>
+    </div>
+  `, (body) => {
+    body.querySelector('#cancel-sync-modal').addEventListener('click', closeModal);
+
+    body.querySelector('#sync-now-both')?.addEventListener('click', async () => {
+      closeModal();
+      await runGitHubSync('both', false);
+    });
+    body.querySelector('#sync-now-push')?.addEventListener('click', async () => {
+      if (!confirm('确认用当前设备的数据覆盖云端？')) return;
+      closeModal();
+      await runGitHubSync('push', false);
+    });
+    body.querySelector('#sync-now-pull')?.addEventListener('click', async () => {
+      if (!confirm('确认用云端数据覆盖当前设备？')) return;
+      closeModal();
+      await runGitHubSync('pull', false);
+    });
+    body.querySelector('#sync-disconnect-btn')?.addEventListener('click', () => {
+      if (!confirm('退出云同步不会删除云端或本地已存数据，确定关闭吗？')) return;
+      const next = { ...loadSyncConfig(), enabled: false, token: '' };
+      saveSyncConfig(next);
+      syncRuntime.status = 'unconfigured';
+      updateSyncStatusUI();
+      closeModal();
+      showToast('已关闭当前设备的云同步');
+    });
+
+    body.querySelector('#gh-sync-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const btn = body.querySelector('#save-sync-btn');
+      const nextCfg = {
+        ...loadSyncConfig(),
+        enabled: true,
+        repo: String(fd.get('repo') || '').trim(),
+        token: String(fd.get('token') || '').trim(),
+        syncPhotos: Boolean(fd.get('syncPhotos'))
+      };
+      if (!nextCfg.token) {
+        alert('请先粘贴 GitHub Token');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = '验证权限中…';
+      try {
+        const info = await verifyGitHubSyncConfig(nextCfg);
+        if (!info.isPrivate && !confirm(`提示：仓库 ${info.fullName} 当前是公开仓库！建议只用私有仓库同步个人体态数据，仍要继续吗？`)) {
+          btn.disabled = false;
+          btn.textContent = '验证并开启自动同步';
+          return;
+        }
+        saveSyncConfig(nextCfg);
+        closeModal();
+        showToast(`✅ 已连接私有仓库 ${info.fullName}，正在首次同步…`);
+        await runGitHubSync('both', false);
+      } catch (err) {
+        alert('连接失败：' + err.message);
+        btn.disabled = false;
+        btn.textContent = '验证并开启自动同步';
       }
     });
   });
@@ -2894,6 +3106,7 @@ async function initApp() {
   applyTheme();
   renderBrandCats();
   renderCornerCat();
+  updateSyncStatusUI();
 
   // Floating corner cat interactive click
   const cornerBtn = document.getElementById('corner-cat-btn');
@@ -2923,9 +3136,11 @@ async function initApp() {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  // Theme buttons
+  // Theme & Sync buttons
   document.getElementById('desktop-theme-btn')?.addEventListener('click', toggleTheme);
   document.getElementById('mobile-theme-btn')?.addEventListener('click', toggleTheme);
+  document.getElementById('desktop-sync-btn')?.addEventListener('click', openSyncSettingsModal);
+  document.getElementById('mobile-sync-btn')?.addEventListener('click', openSyncSettingsModal);
   document.getElementById('mobile-desk-btn')?.addEventListener('click', () => toggleDeskReminder());
 
   // Modal close
@@ -2946,6 +3161,16 @@ async function initApp() {
   }
 
   renderTodayTab();
+
+  // Auto-sync on startup & when returning to the app
+  if (isSyncConfigured()) {
+    runGitHubSync('both', true);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isSyncConfigured() && Date.now() - syncRuntime.lastPullMs > 45000) {
+      runGitHubSync('both', true);
+    }
+  });
 }
 
 document.addEventListener('DOMContentLoaded', initApp);
