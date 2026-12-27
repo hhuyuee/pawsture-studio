@@ -2367,3 +2367,83 @@ body.night-mode .hm-cell.l4 { background: #67BD90; }
   font-weight: 600;
   opacity: 0.85;
 }
+
+/* ==========================================================================
+   Category Workout Count Breakdown (Plan Summary + Archive Category Chart)
+   ========================================================================== */
+
+.plan-cat-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.cat-count-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cat-count-chip strong {
+  font-weight: 800;
+}
+
+.cat-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cat-stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cat-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cat-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.cat-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 0.4s ease;
+}
+
+.cat-bar-fill.badge-blue { background: var(--lang-blue); }
+.cat-bar-fill.badge-amber { background: var(--bobo-amber); }
+.cat-bar-fill.badge-sage { background: var(--wand-sage); }
+.cat-bar-fill.badge-coral { background: var(--coral); }
+.cat-bar-fill.badge-lavender { background: var(--lavender); }
+.cat-bar-fill.badge-neutral { background: var(--ink-muted); }
+
+.pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 800;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  margin-left: 4px;
+}
