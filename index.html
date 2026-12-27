@@ -54,6 +54,10 @@
           <span class="profile-tag tag-blue">12° S弯护脊</span>
         </div>
         <div class="sidebar-tools">
+          <button class="icon-pill-btn sync-pill-btn" id="desktop-sync-btn" title="GitHub 私有云自动同步">
+            <span id="desktop-sync-icon">☁️</span>
+            <span id="desktop-sync-label">开启云同步</span>
+          </button>
           <button class="icon-pill-btn" id="desktop-theme-btn" title="切换日间/睡前护眼模式">
             <span id="desktop-theme-icon">🌙</span>
             <span id="desktop-theme-label">睡前护眼</span>
@@ -74,6 +78,10 @@
           </div>
         </div>
         <div class="mobile-actions">
+          <button class="header-chip" id="mobile-sync-btn" title="GitHub 私有云同步">
+            <span id="mobile-sync-icon">☁️</span>
+            <span id="mobile-sync-label">云同步</span>
+          </button>
           <button class="header-chip" id="mobile-desk-btn" title="工位防驼背提醒">
             <span>🔔</span>
             <span id="mobile-desk-status">提醒</span>
@@ -140,6 +148,7 @@
   <script src="./data.js"></script>
   <script src="./cats.js"></script>
   <script src="./storage.js"></script>
+  <script src="./sync.js"></script>
   <script src="./app.js"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
