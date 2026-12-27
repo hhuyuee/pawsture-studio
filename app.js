@@ -26,6 +26,7 @@ let marketFilter = {
 
 // Archive tab state
 let archiveSubTab = 'overview'; // 'overview' | 'compare' | 'gallery'
+let archiveStatMode = 'auto'; // 'auto' | 'checkins' | 'plan'
 let compareAngle = 'side'; // 'front' | 'side' | 'back'
 let compareLeftId = '';
 let compareRightId = '';
@@ -284,6 +285,67 @@ function calcWeekCompletion() {
     done += prog.done;
   });
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
+}
+
+function resolveCheckinCategory(taskId, item) {
+  if (item && item.category) return item.category;
+  for (const dow of ORDERED_DAYS) {
+    const found = (state.weeklyPlan[dow]?.tasks || []).find((t) => t.id === taskId);
+    if (found && found.category) return found.category;
+  }
+  const title = String(item?.title || '');
+  if (title.includes('普拉提')) return 'pilates';
+  if (title.includes('芭蕾')) return 'ballet';
+  if (title.includes('有氧') || title.includes('走步') || title.includes('爬坡') || title.includes('快走')) return 'cardio';
+  if (title.includes('足弓') || title.includes('开胯')) return 'foot_hip';
+  if (title.includes('无氧') || title.includes('弹力带') || title.includes('哑铃') || title.includes('臀中肌')) return 'anaerobic';
+  if (title.includes('拉伸') || title.includes('放松') || title.includes('恢复') || title.includes('舒缓')) return 'stretch';
+  return 'posture';
+}
+
+function aggregateByCategory(entries) {
+  const map = new Map();
+  let totalCount = 0;
+  entries.forEach(({ category, duration }) => {
+    const key = category || 'posture';
+    if (!map.has(key)) {
+      map.set(key, { key, info: getCategoryInfo(key), count: 0, minutes: 0 });
+    }
+    const row = map.get(key);
+    row.count += 1;
+    row.minutes += Number(duration || 0);
+    totalCount += 1;
+  });
+  const list = Array.from(map.values()).sort((a, b) => b.count - a.count || b.minutes - a.minutes);
+  const maxCount = list.length ? list[0].count : 1;
+  return list.map((row) => ({
+    ...row,
+    pct: totalCount ? Math.round((row.count / totalCount) * 100) : 0,
+    barPct: Math.max(8, Math.round((row.count / maxCount) * 100))
+  }));
+}
+
+function calcCheckinCategoryStats() {
+  const entries = [];
+  Object.values(state.checkins).forEach((dayMap) => {
+    Object.entries(dayMap || {}).forEach(([taskId, item]) => {
+      entries.push({
+        category: resolveCheckinCategory(taskId, item),
+        duration: Number(item?.duration || 15)
+      });
+    });
+  });
+  return aggregateByCategory(entries);
+}
+
+function calcPlanCategoryStats() {
+  const entries = [];
+  ORDERED_DAYS.forEach((dow) => {
+    (state.weeklyPlan[dow]?.tasks || []).forEach((t) => {
+      entries.push({ category: t.category || 'posture', duration: Number(t.duration || 0) });
+    });
+  });
+  return aggregateByCategory(entries);
 }
 
 function calcTotalStats() {
@@ -789,7 +851,8 @@ function toggleTaskCheckin(dow, dateKey, taskId, clickEvent) {
     state.checkins[dateKey][taskId] = {
       doneAt: new Date().toISOString(),
       duration: task.duration || 15,
-      title: task.title
+      title: task.title,
+      category: task.category || 'posture'
     };
     playSuccessChord();
     if (clickEvent && typeof clickEvent.clientX === 'number') {
@@ -925,12 +988,32 @@ function renderPlanTab() {
     `;
   }
 
+  const planCatStats = calcPlanCategoryStats();
+  const totalWeekTasks = planCatStats.reduce((s, r) => s + r.count, 0);
+  const totalWeekMins = planCatStats.reduce((s, r) => s + r.minutes, 0);
+  const planCatBarHtml = `
+    <div class="card card-sm">
+      <div class="row-between" style="margin-bottom:8px;">
+        <strong style="font-size:13.5px;">📊 本周按运动种类统计</strong>
+        <span class="badge badge-neutral tabular">共 ${totalWeekTasks} 次 · ${totalWeekMins} 分钟</span>
+      </div>
+      <div class="plan-cat-summary">
+        ${planCatStats.length ? planCatStats.map((r) => `
+          <span class="cat-count-chip ${r.info.badge} tabular">
+            ${r.info.icon} ${escapeHtml(r.info.label)} <strong>${r.count}次</strong>
+            <span style="opacity:0.75;font-weight:600;">· ${r.minutes}m</span>
+          </span>
+        `).join('') : '<span style="font-size:12px;color:var(--ink-secondary);">本周暂未安排训练</span>'}
+      </div>
+    </div>
+  `;
+
   el.innerHTML = `
     <div class="stack-md">
       <div class="section-header" style="margin-bottom:0;">
         <div>
           <h2 class="section-title">📅 每周训练计划管理</h2>
-          <p class="section-sub">已固定你的普拉提、芭蕾、早间有氧与晚间足弓/开胯节奏，随时手动微调</p>
+          <p class="section-sub">覆盖全天 24 小时 6 大时段，随时微调课表并实时查看各类运动配比</p>
         </div>
         <div class="row-wrap">
           <button class="btn btn-xs ${planViewMode === 'day' ? 'btn-primary' : 'btn-soft'}" id="mode-day-btn">单日精调</button>
@@ -938,6 +1021,7 @@ function renderPlanTab() {
           <button class="btn btn-xs btn-danger-soft" id="reset-plan-btn">恢复默认</button>
         </div>
       </div>
+      ${planCatBarHtml}
       ${bodyHtml}
     </div>
   `;
@@ -1714,17 +1798,22 @@ function renderMarketTab() {
     return true;
   });
 
+  const baseCatIds = ['cardio', 'anaerobic', 'posture', 'foot_hip', 'stretch'];
+  const extraCatIds = Array.from(new Set(allItems.map((i) => i.category).filter((c) => c && !baseCatIds.includes(c))));
   const filterCats = [
-    { id: 'all', label: '全部课程' },
-    { id: 'cardio', label: '🏃 有氧燃脂' },
-    { id: 'anaerobic', label: '💪 无氧塑形' },
-    { id: 'posture', label: '🧘 体态与脊柱' },
-    { id: 'foot_hip', label: '🩰 足弓与开胯' },
-    { id: 'stretch', label: '🌙 拉伸放松' }
+    { id: 'all', label: '全部课程', count: allItems.length },
+    ...[...baseCatIds, ...extraCatIds].map((id) => {
+      const info = getCategoryInfo(id);
+      return {
+        id,
+        label: `${info.icon} ${info.label}`,
+        count: allItems.filter((x) => x.category === id).length
+      };
+    })
   ];
 
   const cardsHtml = filtered.length ? filtered.map((item) => {
-    const cat = CATEGORIES[item.category] || CATEGORIES.posture;
+    const cat = getCategoryInfo(item.category);
     const isFav = state.favorites.includes(item.id);
     const isCustom = String(item.id).startsWith('custom-');
     return `
@@ -1732,7 +1821,7 @@ function renderMarketTab() {
         <div class="market-card-head">
           <div>
             <div class="row-wrap">
-              <span class="badge ${cat.badge}">${cat.label}</span>
+              <span class="badge ${cat.badge}">${cat.icon} ${escapeHtml(cat.label)}</span>
               <span class="badge badge-neutral tabular">${item.duration} 分钟</span>
               <span class="badge badge-neutral">${escapeHtml(item.difficulty)}</span>
               ${item.noJump ? '<span class="badge badge-sage">无跑跳护脊</span>' : ''}
@@ -1778,7 +1867,9 @@ function renderMarketTab() {
         <input class="input" id="market-search-input" type="search" value="${escapeHtml(marketFilter.search)}" placeholder="搜课程、UP主或部位（如：欧阳春晓 / Jo姐 / 无氧 / 弹力带 / 驼背）" />
         <div class="filter-scroll">
           ${filterCats.map((c) => `
-            <button class="filter-pill ${marketFilter.category === c.id ? 'active' : ''}" data-mk-cat="${c.id}">${c.label}</button>
+            <button class="filter-pill ${marketFilter.category === c.id ? 'active' : ''}" data-mk-cat="${escapeHtml(c.id)}">
+              ${escapeHtml(c.label)}<span class="pill-count tabular">${c.count}</span>
+            </button>
           `).join('')}
         </div>
         <div class="row-wrap">
@@ -2116,6 +2207,49 @@ function renderArchiveTab() {
   let subContent = '';
 
   if (archiveSubTab === 'overview') {
+    const checkinCats = calcCheckinCategoryStats();
+    const planCats = calcPlanCategoryStats();
+    const effectiveMode = archiveStatMode === 'auto' ? (stats.totalCheckins > 0 ? 'checkins' : 'plan') : archiveStatMode;
+    const activeCatList = effectiveMode === 'checkins' ? checkinCats : planCats;
+
+    const categoryStatsCardHtml = `
+      <div class="card">
+        <div class="row-between" style="margin-bottom:12px;">
+          <div>
+            <strong style="font-size:15px;">📊 按运动种类数量统计</strong>
+            <div style="font-size:12px;color:var(--ink-secondary);">
+              ${effectiveMode === 'checkins' ? '统计你已真实打卡完成的各类运动次数与累计时长' : '统计你当前每周计划中各类运动的频次与时间分配'}
+            </div>
+          </div>
+          <div class="desk-pill-group">
+            <button class="desk-pill ${effectiveMode === 'checkins' ? 'active' : ''}" data-arch-stat-mode="checkins">已打卡 (${stats.totalCheckins})</button>
+            <button class="desk-pill ${effectiveMode === 'plan' ? 'active' : ''}" data-arch-stat-mode="plan">周计划 (${planCats.reduce((s, r) => s + r.count, 0)})</button>
+          </div>
+        </div>
+        ${activeCatList.length ? `
+          <div class="cat-stat-list">
+            ${activeCatList.map((row) => `
+              <div class="cat-stat-item">
+                <div class="cat-stat-head">
+                  <span class="badge ${row.info.badge}">${row.info.icon} ${escapeHtml(row.info.label)}</span>
+                  <span class="tabular" style="font-weight:700;color:var(--ink-primary);">
+                    ${row.count} 次 <span style="color:var(--ink-secondary);font-weight:600;">· ${row.minutes} 分钟 (${row.pct}%)</span>
+                  </span>
+                </div>
+                <div class="cat-bar-track">
+                  <div class="cat-bar-fill ${row.info.badge}" style="width:${row.barPct}%;"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="empty-state" style="padding:16px;">
+            还没有打卡记录哦～在「今日看板」勾选完成一项训练，这里就会按运动种类自动统计！也可以先点右上角切到「周计划」查看每周配比 🐾
+          </div>
+        `}
+      </div>
+    `;
+
     const metricsRows = [...state.bodyMetrics].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8).map((m) => `
       <div class="plan-task-row">
         <div class="plan-task-info">
@@ -2133,6 +2267,9 @@ function renderArchiveTab() {
 
     subContent = `
       <div class="stack-md">
+        <!-- Category Breakdown Card -->
+        ${categoryStatsCardHtml}
+
         <!-- 12-Week Pawprint Heatmap -->
         <div class="card">
           <div class="row-between" style="margin-bottom:10px;">
@@ -2350,6 +2487,10 @@ function renderArchiveTab() {
 
   el.querySelectorAll('[data-arch-sub]').forEach((btn) => {
     btn.addEventListener('click', () => { archiveSubTab = btn.dataset.archSub; renderArchiveTab(); });
+  });
+
+  el.querySelectorAll('[data-arch-stat-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => { archiveStatMode = btn.dataset.archStatMode; renderArchiveTab(); });
   });
 
   el.querySelector('#export-backup-btn').addEventListener('click', async () => {
