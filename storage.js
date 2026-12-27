@@ -42,7 +42,12 @@ function getDefaultState() {
       enabled: false,
       intervalMin: 45
     },
-    petCount: 0
+    petCount: 0,
+    updatedAt: new Date().toISOString(),
+    deletedCheckins: {},
+    deletedMetrics: [],
+    deletedMarketIds: [],
+    deletedPhotos: []
   };
 }
 
@@ -68,11 +73,19 @@ function loadState() {
   }
 }
 
-function saveState(state) {
+function saveStateLocalOnly(state) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
     console.error('Failed to save state:', e);
+  }
+}
+
+function saveState(state, triggerSync = true) {
+  state.updatedAt = new Date().toISOString();
+  saveStateLocalOnly(state);
+  if (triggerSync && typeof scheduleAutoSync === 'function') {
+    scheduleAutoSync();
   }
 }
 
