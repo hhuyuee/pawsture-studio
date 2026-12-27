@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pawsture-studio-v3';
+const CACHE_NAME = 'pawsture-studio-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './data.js',
   './cats.js',
   './storage.js',
+  './sync.js',
   './app.js',
   './manifest.json',
   './assets/icon-512.png',
