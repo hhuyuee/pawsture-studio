@@ -173,7 +173,27 @@ function compressImageFile(file, maxWidth = 1280, quality = 0.82) {
   });
 }
 
-/* Export & Import Full Backup (State + Photos) */
+/* Export & Import Full Backup (State + Photos) with Android Web Share fallback */
+async function triggerFileDownload(blob, filename) {
+  try {
+    if (navigator.canShare && typeof File !== 'undefined') {
+      const f = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+      if (navigator.canShare({ files: [f] }) && /Android/i.test(navigator.userAgent)) {
+        await navigator.share({ files: [f], title: filename });
+        return;
+      }
+    }
+  } catch (_) {}
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 async function exportFullBackup(state) {
   const photos = await getAllPhotos();
   const payload = {
@@ -184,14 +204,7 @@ async function exportFullBackup(state) {
     photos
   };
   const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `喵态馆备份_${formatDateKey(new Date())}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  await triggerFileDownload(blob, `喵态馆备份_${formatDateKey(new Date())}.json`);
 }
 
 async function importFullBackup(file) {
