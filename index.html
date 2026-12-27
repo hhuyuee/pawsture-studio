@@ -8,8 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="喵态馆" />
   <title>喵态馆 · 浪浪 &amp; 波波体态训练管理系统</title>
-  <link rel="icon" type="image/jpeg" href="./assets/langlang.jpg" />
-  <link rel="apple-touch-icon" href="./assets/langlang.jpg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./assets/icon-512.png" />
+  <link rel="apple-touch-icon" href="./assets/icon-512.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -140,5 +141,12 @@
   <script src="./cats.js"></script>
   <script src="./storage.js"></script>
   <script src="./app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>
