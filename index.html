@@ -82,9 +82,9 @@
             <span id="mobile-sync-icon">☁️</span>
             <span id="mobile-sync-label">云同步</span>
           </button>
-          <button class="header-chip" id="mobile-desk-btn" title="工位防驼背提醒">
+          <button class="header-icon-btn" id="mobile-desk-btn" title="工位防驼背提醒" aria-label="工位提醒">
             <span>🔔</span>
-            <span id="mobile-desk-status">提醒</span>
+            <span class="header-mini-badge hidden" id="mobile-desk-status"></span>
           </button>
           <button class="header-icon-btn" id="mobile-theme-btn" aria-label="切换主题">🌙</button>
         </div>
@@ -128,6 +128,7 @@
   <!-- Reusable Modal Backdrop -->
   <div class="modal-backdrop hidden" id="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal-sheet" id="modal-sheet">
+      <div class="modal-handle" aria-hidden="true"></div>
       <div class="modal-header">
         <h3 class="modal-title" id="modal-title">标题</h3>
         <button class="modal-close" id="modal-close" aria-label="关闭">✕</button>
