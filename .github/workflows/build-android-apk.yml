@@ -31,7 +31,7 @@ jobs:
       - name: Stage static web app for Capacitor
         run: |
           mkdir -p build-apk/www
-          cp index.html styles.css data.js cats.js storage.js app.js manifest.json sw.js build-apk/www/
+          cp index.html styles.css data.js cats.js storage.js sync.js app.js manifest.json sw.js build-apk/www/
           cp -R assets build-apk/www/
 
       - name: Configure and build Android APK with Capacitor
