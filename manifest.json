@@ -1,0 +1,19 @@
+{
+  "name": "喵态馆 · 浪浪 & 波波体态训练管理系统",
+  "short_name": "喵态馆",
+  "description": "面向运动小白与程序员的体态重塑、普拉提/芭蕾课表与双猫督促运动管理系统",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FAF7F2",
+  "theme_color": "#FAF7F2",
+  "icons": [
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
