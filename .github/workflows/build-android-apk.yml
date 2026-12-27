@@ -34,13 +34,13 @@ jobs:
           cp index.html styles.css data.js cats.js storage.js sync.js app.js manifest.json sw.js build-apk/www/
           cp -R assets build-apk/www/
 
-      - name: Configure and build Android APK with Capacitor
+      - name: Configure and build Auto-Updating Android APK with Capacitor
         working-directory: build-apk
         run: |
           cat > package.json <<'EOF'
           {
             "name": "pawsture-studio-android",
-            "version": "1.0.0",
+            "version": "2.0.0",
             "private": true
           }
           EOF
@@ -49,6 +49,11 @@ jobs:
             "appId": "com.pawsture.studio",
             "appName": "喵态馆",
             "webDir": "www",
+            "server": {
+              "url": "https://hhuyuee.github.io/pawsture-studio/",
+              "androidScheme": "https",
+              "allowNavigation": ["hhuyuee.github.io"]
+            },
             "android": {
               "allowMixedContent": true,
               "backgroundColor": "#FAF7F2"
@@ -57,13 +62,21 @@ jobs:
           EOF
           npm install --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap add android
-          # Replace default Android launcher icon with Langlang 512px icon
+          # Replace default Android launcher icon with our cartoon Langlang & Bobo icon across all densities
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
-          for dir in android/app/src/main/res/mipmap-*; do
+          for pair in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+            dir="android/app/src/main/res/${pair%%:*}"
+            sz="${pair##*:}"
             if [ -d "$dir" ]; then
-              cp www/assets/icon-512.png "$dir/ic_launcher.png"
-              cp www/assets/icon-512.png "$dir/ic_launcher_round.png"
-              cp www/assets/icon-512.png "$dir/ic_launcher_foreground.png"
+              if command -v convert >/dev/null 2>&1; then
+                convert www/assets/icon-512.png -resize "${sz}x${sz}" "$dir/ic_launcher.png"
+                convert www/assets/icon-512.png -resize "${sz}x${sz}" "$dir/ic_launcher_round.png"
+                convert www/assets/icon-512.png -resize "${sz}x${sz}" "$dir/ic_launcher_foreground.png"
+              else
+                cp www/assets/icon-512.png "$dir/ic_launcher.png"
+                cp www/assets/icon-512.png "$dir/ic_launcher_round.png"
+                cp www/assets/icon-512.png "$dir/ic_launcher_foreground.png"
+              fi
             fi
           done
           npx cap sync android
@@ -88,9 +101,9 @@ jobs:
         run: |
           if gh release view android-latest >/dev/null 2>&1; then
             gh release upload android-latest miaotaiguan-android.apk --clobber
-            gh release edit android-latest --notes "喵态馆 · 浪浪 & 波波体态训练管理系统 Android 安装包（自动构建自最新 main 分支）"
+            gh release edit android-latest --notes "喵态馆 v2 · 浪浪 & 波波双猫卡通图标 + 云端自动热更新版 Android 安装包"
           else
             gh release create android-latest miaotaiguan-android.apk \
-              --title "喵态馆 Android 安装包" \
-              --notes "喵态馆 · 浪浪 & 波波体态训练管理系统 Android 安装包（自动构建自最新 main 分支）"
+              --title "喵态馆 Android 安装包（自动热更新版）" \
+              --notes "喵态馆 v2 · 浪浪 & 波波双猫卡通图标 + 云端自动热更新版 Android 安装包"
           fi
